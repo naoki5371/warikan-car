@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>交通費割り勘アプリ</title>
+
+  <!-- PDF生成ライブラリ -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.9.3/html2pdf.bundle.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #f8f6ff;
+      --card: #ffffff;
+      --accent: #ffb3d9;
+      --accent-dark: #ff8ac0;
+      --text: #444;
+      --button: #a7c7ff;
+      --button-text: #fff;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+      padding: 16px;
+      background: var(--bg);
+      margin: 0;
+      color: var(--text);
+    }
+
+    h1 { font-size: 22px; margin-bottom: 16px; color:#555; }
+
+    .card {
+      background: var(--card);
+      padding: 16px;
+      margin-bottom: 16px;
+      border-radius: 16px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.06);
+    }
+
+    label {
+      font-weight: 600;
+      display: block;
+      margin-top: 12px;
+      font-size: 15px;
+    }
+
+    input, select {
+      width: 100%;
+      padding: 10px;
+      margin-top: 6px;
+      border-radius: 10px;
+      border: 1px solid #ddd;
+      font-size: 15px;
+      background:#fafafa;
+    }
+
+    button {
+      width: 100%;
+      padding: 14px 20px;
+      border: none;
+      border-radius: 12px;
+      background: var(--button);
+      color: var(--button-text);
+      font-size: 17px;
+      cursor: pointer;
+      margin-top: 10px;
+      box-shadow: 0 3px 6px rgba(0,0,0,0.1);
+    }
+
+    button:hover { opacity: 0.92; }
+
+    .checkbox-area { display:flex; flex-direction:column; gap:6px; margin-top:10px; }
+
+    .result {
+      background: #eaf9f1;
+      padding: 12px;
+      border-radius: 10px;
+      margin-top: 12px;
+      border-left: 5px solid #7ed6a5;
+    }
+
+    .calc-steps {
+      background: #fff5fb;
+      padding: 12px;
+      border-radius: 12px;
+      margin-top: 10px;
+      border-left: 5px solid var(--accent-dark);
+      font-size: 14px;
+      color: var(--text);
+    }
+
+    h2 { color:#666; }
+
+    @media (max-width:600px) {
+      h1 { font-size: 20px; }
+      button { font-size: 16px; }
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="card">
+    <h1>🏸 交通費割り勘アプリ</h1>
+
+    <label>大会名：</label>
+    <input type="text" id="eventName" placeholder="例：静岡県ジュニア大会" />
+
+    <label>日付：</label>
+    <input type="date" id="eventDate" />
+  </div>
+
+  <!-- 車カード（1台） -->
+  <div class="card" id="car-1">
+    <h3>🚗 車1</h3>
+
+    <label>運転手：</label>
+    <select id="driver-1">
+      <option>髙橋家</option>
+      <option>市村家</option>
+      <option>その他家①</option>
+      <option>その他家②</option>
+    </select>
+
+    <label>乗車家庭（チェック）：</label>
+    <div id="families-1" class="checkbox-area">
+      <label><input type="checkbox" value="髙橋家"> 髙橋家</label>
+      <label><input type="checkbox" value="市村家"> 市村家</label>
+      <label><input type="checkbox" value="その他家①"> その他家①</label>
+      <label><input type="checkbox" value="その他家②"> その他家②</label>
+    </div>
+
+    <label>走行距離（km）：</label>
+    <input type="number" id="distance-1" />
+
+    <label>燃費（km/L）：</label>
+    <input type="number" id="fuel-1" />
+
+    <label>ガソリン単価（円/L）：</label>
+    <input type="number" id="price-1" />
+
+    <label>高速料金（円）：</label>
+    <input type="number" id="highway-1" />
+
+    <label>駐車場代（円）：</label>
+    <input type="number" id="parking-1" />
+  </div>
+
+  <button onclick="calculate()">計算する</button>
+  <button style="background:#ffb3d9;" onclick="savePdf()">🖨 PDF保存（結果のみ）</button>
+
+  <h2>計算結果</h2>
+
+  <!-- PDF用エリア -->
+  <div id="pdf-area">
+    <div id="pdf-header" style="font-size:18px; font-weight:bold; margin-bottom:12px; color:#444;"></div>
+    <div id="results"></div>
+  </div>
+
+<script>
+function getCheckedFamilies(id) {
+  return [...document.querySelectorAll(`#${id} input[type=checkbox]`)]
+    .filter(b => b.checked)
+    .map(b => b.value);
+}
+
+function calculate() {
+  const resultsDiv = document.getElementById('results');
+  resultsDiv.innerHTML = '';
+
+  const driver = document.getElementById('driver-1').value;
+  const families = getCheckedFamilies('families-1');
+
+  const distance = Number(document.getElementById('distance-1').value);
+  const fuel = Number(document.getElementById('fuel-1').value);
+  const price = Number(document.getElementById('price-1').value);
+  const highway = Number(document.getElementById('highway-1').value);
+  const parking = Number(document.getElementById('parking-1').value);
+
+  if (families.length === 0 || !distance || !fuel || !price) {
+    resultsDiv.innerHTML = "<p style='color:red;'>入力が不足しています。</p>";
+    return;
+  }
+
+  const gas = (distance / fuel) * price;
+  const total = gas + highway + parking;
+  const perFamily = total / families.length;
+
+  const box = document.createElement('div');
+  box.className = 'result';
+
+  box.innerHTML = `
+    <strong>🚗 車1</strong><br>
+    運転手：${driver}<br>
+    合計費用：${Math.round(total)} 円<br>
+    家族あたり：${Math.round(perFamily)} 円
+
+    <div class="calc-steps">
+      <strong>計算過程：</strong><br>
+      ① ガソリン代 = (距離 ${distance} km ÷ 燃費 ${fuel} km/L) × 単価 ${price} 円/L<br>
+　　　　→ <strong>${Math.round(gas)} 円</strong><br><br>
+      ② 車全体の合計 = ガソリン代 ${Math.round(gas)} 円 + 高速 ${highway} 円 + 駐車場 ${parking} 円<br>
+　　　　→ <strong>${Math.round(total)} 円</strong><br><br>
+      ③ 家族あたり負担 = 合計 ${Math.round(total)} 円 ÷ ${families.length} 家族<br>
+　　　　→ <strong>${Math.round(perFamily)} 円 / 家族</strong>
+    </div>`;
+
+  resultsDiv.appendChild(box);
+}
+
+function savePdf() {
+  const eventName = document.getElementById('eventName').value || '大会名未設定';
+  const eventDate = document.getElementById('eventDate').value || '日付未設定';
+  const fileName = `${eventDate}_${eventName}.pdf`;
+
+  const header = document.getElementById('pdf-header');
+  header.innerHTML = `大会名：${eventName}　／　日付：${eventDate}`;
+
+  const element = document.getElementById('pdf-area');
+
+  const opt = {
+    margin: 10,
+    filename: fileName,
+    image: { type: 'jpeg', quality: 0.98 },
+    html2canvas: { scale: 2 },
+    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+  };
+
+  html2pdf().set(opt).from(element).save();
+}
+</script>
+
+</body>
+</html>
